@@ -3,6 +3,7 @@ package com.hb.flagmesh.control_plane.repository;
 import com.hb.flagmesh.control_plane.model.FeatureFlag;
 import com.hb.flagmesh.control_plane.model.FlagAuditLog;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.core.type.TypeReference;
@@ -25,12 +26,14 @@ public class FlagRepository {
             "id, flag_key, actor, old_state, new_state, changed_at";
 
     private final JdbcTemplate jdbcTemplate;
+    private final JdbcClient jdbcClient;
     private final ObjectMapper objectMapper;
     private final RowMapper<FeatureFlag> flagMapper = this::mapFlag;
     private final RowMapper<FlagAuditLog> auditMapper = this::mapAudit;
 
     public FlagRepository (JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplate;
+        this.jdbcClient = JdbcClient.create(jdbcTemplate);
         this.objectMapper = objectMapper;
     }
 
@@ -69,15 +72,21 @@ public class FlagRepository {
      * the flag vanished or a concurrent edit lost the row.
      */
     public int updateFlag(FeatureFlag flag) {
-        String sql = "UPDATE flags.feature_flags SET enabled = ?, rollout_pct = ?, allow_users = CAST(? AS jsonb), payload = CAST(? AS jsonb), version = ?, updated_at = ? WHERE flag_key = ?";
-        return jdbcTemplate.update(sql,
-                flag.enabled(), flag.rolloutPct(),
-                objectMapper.writeValueAsString(flag.allowUsers()),
-                objectMapper.writeValueAsString(flag.payload()),
-                flag.version(),
-                flag.updatedAt(),
-                flag.flagKey()
-        );
+        return jdbcClient.sql("""
+                UPDATE flags.feature_flags
+                SET enabled = :enabled, rollout_pct = :rolloutPct,
+                    allow_users = CAST(:allowUsers AS jsonb), payload = CAST(:payload AS jsonb),
+                    version = :version, updated_at = :updatedAt
+                WHERE flag_key = :flagKey
+                """)
+                .param("enabled", flag.enabled())
+                .param("rolloutPct", flag.rolloutPct())
+                .param("allowUsers", objectMapper.writeValueAsString(flag.allowUsers()))
+                .param("payload", objectMapper.writeValueAsString(flag.payload()))
+                .param("version", flag.version())
+                .param("updatedAt", flag.updatedAt())
+                .param("flagKey", flag.flagKey())
+                .update();
     }
 
     /**
@@ -113,19 +122,21 @@ public class FlagRepository {
         return jdbcTemplate.query(sql, auditMapper, id).stream().findFirst();
     }
 
-    public void insertFlag(FeatureFlag f) {
-        String sql = "INSERT INTO flags.feature_flags (flag_key, enabled, rollout_pct, allow_users, payload, version, updated_at)"
-                + " VALUES (?, ?, ?, CAST(? AS jsonb), CAST(? AS jsonb), ?, ?)";
-        jdbcTemplate.update(
-                sql,
-                f.flagKey(),
-                f.enabled(),
-                f.rolloutPct(),
-                objectMapper.writeValueAsString(f.allowUsers()),
-                objectMapper.writeValueAsString(f.payload()),
-                f.version(),
-                f.updatedAt()
-        );
+    public void insertFlag(FeatureFlag flag) {
+        jdbcClient.sql("""
+                INSERT INTO flags.feature_flags
+                    (flag_key, enabled, rollout_pct, allow_users, payload, version, updated_at)
+                VALUES (:flagKey, :enabled, :rolloutPct, CAST(:allowUsers AS jsonb),
+                    CAST(:payload AS jsonb), :version, :updatedAt)
+                """)
+                .param("flagKey", flag.flagKey())
+                .param("enabled", flag.enabled())
+                .param("rolloutPct", flag.rolloutPct())
+                .param("allowUsers", objectMapper.writeValueAsString(flag.allowUsers()))
+                .param("payload", objectMapper.writeValueAsString(flag.payload()))
+                .param("version", flag.version())
+                .param("updatedAt", flag.updatedAt())
+                .update();
     }
 
     private FeatureFlag mapFlag(ResultSet rs, int rowNum) throws SQLException {
