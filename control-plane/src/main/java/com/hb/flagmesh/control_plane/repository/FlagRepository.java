@@ -3,6 +3,7 @@ package com.hb.flagmesh.control_plane.repository;
 import com.hb.flagmesh.control_plane.model.FeatureFlag;
 import com.hb.flagmesh.control_plane.model.FlagAuditLog;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.core.type.TypeReference;
@@ -25,12 +26,14 @@ public class FlagRepository {
             "id, flag_key, actor, old_state, new_state, changed_at";
 
     private final JdbcTemplate jdbcTemplate;
+    private final JdbcClient jdbcClient;
     private final ObjectMapper objectMapper;
     private final RowMapper<FeatureFlag> flagMapper = this::mapFlag;
     private final RowMapper<FlagAuditLog> auditMapper = this::mapAudit;
 
     public FlagRepository (JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplate;
+        this.jdbcClient = JdbcClient.create(jdbcTemplate);
         this.objectMapper = objectMapper;
     }
 
